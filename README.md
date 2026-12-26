@@ -5,7 +5,7 @@
 ## 仓库类型
 
 - 推荐新建一个**公开仓库**只放本包代码。公开仓库的标准 GitHub Actions runner 免费；Secrets 不会公开，成功日志也不会打印公网 IP。
-- 私有仓库也能跑，但平均约 7.5 分钟一次会很快消耗免费 Actions 分钟数。
+- 私有仓库也能跑，但每小时启动一个长循环 job，循环内部约每 5 分钟尝试一次会很快消耗免费 Actions 分钟数。
 - 不要把任何密钥、config、success.json 提交到仓库。只把密钥填进 GitHub Secrets。
 - 不要给 workflow 增加 pull_request 触发器。
 
@@ -26,7 +26,7 @@
 1. 把本包全部文件上传到仓库默认分支根目录，保持 `.github/workflows/oracle-arm.yml` 路径不变。
 2. 添加上面 5 个 Secrets。
 3. 打开仓库 `Actions`，选择 `Oracle Osaka ARM Retry`，点 `Run workflow`，先用 `dry-run` 手动运行一次。
-4. dry-run 通过后，定时任务会平均约每 7.5 分钟、间隔不规则地自动尝试一次。GitHub 定时任务可能延迟，偶尔也会跳过。
+4. dry-run 通过后，定时任务每小时启动/续上一个长循环 job，循环内部约每 5 分钟自动尝试一次。GitHub 定时任务可能延迟，偶尔也会跳过。
 5. 本地脚本和云端 workflow 不要同时长期运行；确认云端 dry-run 通过后，停掉本地脚本。
 
 ## 成功后
