@@ -2,18 +2,19 @@ name: Oracle Osaka ARM Retry
 
 on:
   schedule:
-    # 平均约 7.5 分钟一次，间隔故意不规则并避开整点；GitHub 可能延迟或偶尔跳过。
-    - cron: '2,8,16,22,31,37,45,52 * * * *'
+    # 每小时只负责启动/续上长循环；循环内部约每 5 分钟尝试一次，避免依赖 GitHub 高频 schedule。
+    - cron: '3 * * * *'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run 只检查；once 尝试创建一次'
+        description: 'dry-run 只检查；once 尝试一次；loop 长循环重试'
         required: true
         default: 'dry-run'
         type: choice
         options:
           - dry-run
           - once
+          - loop
 
 permissions:
   contents: read
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   retry:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,7 +40,7 @@ jobs:
       - name: Install OCI SDK
         run: python -m pip install --disable-pip-version-check oci
 
-      - name: Try once
+      - name: Retry loop
         id: attempt
         env:
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
@@ -51,8 +52,11 @@ jobs:
           set +e
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "dry-run" ]; then
             python oracle_arm_retry.py --dry-run --no-open
-          else
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "once" ]; then
             python oracle_arm_retry.py --once --no-open
+          else
+            # schedule 或手动 loop：单次 job 内循环约 5 分钟一次，成功/已有实例/致命错误才退出。
+            python oracle_arm_retry.py --no-open
           fi
           code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
