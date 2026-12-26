@@ -2,8 +2,8 @@ name: Oracle Osaka ARM Retry
 
 on:
   schedule:
-    # 每 7 分钟一次，并避开整点高峰；GitHub 可能延迟或偶尔跳过。
-    - cron: '2,9,16,23,30,37,44,51,58 * * * *'
+    # 平均约 7.5 分钟一次，间隔故意不规则并避开整点；GitHub 可能延迟或偶尔跳过。
+    - cron: '2,8,16,22,31,37,45,52 * * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -57,7 +57,12 @@ jobs:
           code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           echo "Script exit code: $code"
-          # 0=成功或 dry-run 通过；2=已有实例；4=无容量/限流，下次再试。
+          # 0=成功或 dry-run 通过；2=已有实例；4=无容量，下次再试；5=429，当轮额外退避。
+          if [ "$code" -eq 5 ]; then
+            echo "Rate limited; backing off 5 extra minutes in this run."
+            sleep 300
+            exit 0
+          fi
           if [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || [ "$code" -eq 4 ]; then
             exit 0
           fi
