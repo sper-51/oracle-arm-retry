@@ -499,10 +499,10 @@ def make_clients(fields: dict[str, str]) -> Clients:
     config["region"] = REGION  # 强制大阪，忽略 config 文件里的 region
     oci.config.validate_config(config)
     return Clients(
-        compute=oci.core.ComputeClient(config),
-        network=oci.core.VirtualNetworkClient(config),
-        identity=oci.identity.IdentityClient(config),
-        blockstorage=oci.core.BlockstorageClient(config),
+        compute=oci.core.ComputeClient(config, timeout=(10, 45)),
+        network=oci.core.VirtualNetworkClient(config, timeout=(10, 45)),
+        identity=oci.identity.IdentityClient(config, timeout=(10, 45)),
+        blockstorage=oci.core.BlockstorageClient(config, timeout=(10, 45)),
         tenancy_id=fields["tenancy"],
         oci=oci,
     )
@@ -742,7 +742,11 @@ def launch_instance(clients: Clients, kwargs: dict[str, Any]) -> Any:
         metadata={"ssh_authorized_keys": kwargs["ssh_authorized_keys"]},
         is_pv_encryption_in_transit_enabled=True,
     )
-    return clients.compute.launch_instance(details).data
+    # 显式关闭 SDK 内部重试：无容量是 500，内部退避只会拖长单次尝试，
+    # 超时后还可能重复提交；重试节奏由外层调度统一控制。
+    return clients.compute.launch_instance(
+        details, retry_strategy=oci.retry.NoneRetryStrategy()
+    ).data
 
 
 # ---------------------------------------------------------------------------
@@ -968,7 +972,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     return 3
                 if args.once:
                     LOG.log("--once 模式：只尝试一次，已结束。")
-                    return 4
+                    # 5 专用于 429，让 GitHub Actions 当轮额外退避后再结束。
+                    return 5 if kind == "rate_limit" else 4
                 wait = int(wait_seconds(kind) * args.wait_scale)
                 next_time = now_shanghai() + timedelta(seconds=wait)
                 LOG.log(f"等待 {wait} 秒后重试（约 {next_time:%H:%M:%S}）。Ctrl+C 可停止。")
