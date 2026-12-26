@@ -1,0 +1,77 @@
+name: Oracle Osaka ARM Retry
+
+on:
+  schedule:
+    # 每 7 分钟一次，并避开整点高峰；GitHub 可能延迟或偶尔跳过。
+    - cron: '2,9,16,23,30,37,44,51,58 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run 只检查；once 尝试创建一次'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - once
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: oracle-osaka-arm-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install OCI SDK
+        run: python -m pip install --disable-pip-version-check oci
+
+      - name: Try once
+        id: attempt
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_API_KEY_PEM: ${{ secrets.OCI_API_KEY_PEM }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          set +e
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "dry-run" ]; then
+            python oracle_arm_retry.py --dry-run --no-open
+          else
+            python oracle_arm_retry.py --once --no-open
+          fi
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          echo "Script exit code: $code"
+          # 0=成功或 dry-run 通过；2=已有实例；4=无容量/限流，下次再试。
+          if [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || [ "$code" -eq 4 ]; then
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Disable workflow after success or existing instance
+        if: steps.attempt.outputs.exit_code == '0' || steps.attempt.outputs.exit_code == '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 手动 dry-run 成功时不禁用；只有定时任务或手动 once 才禁用。
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "dry-run" ]; then
+            echo "Dry-run passed; workflow remains enabled."
+            exit 0
+          fi
+          gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/oracle-arm.yml/disable"
+          echo "Workflow disabled. Check Oracle Console for the instance and public IP."
