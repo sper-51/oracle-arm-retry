@@ -78,7 +78,18 @@ jobs:
                 *) result='fatal-error' ;;
               esac
               finished_at="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
-              gh issue comment "$issue_number" --body "ATTEMPT_RESULT run=${GITHUB_RUN_ID} loop_attempt=${attempt} finished_at='${finished_at} Asia/Shanghai' exit_code=${code} result=${result} url=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+              status_line="ATTEMPT_RESULT run=${GITHUB_RUN_ID} loop_attempt=${attempt} finished_at='${finished_at} Asia/Shanghai' exit_code=${code} result=${result} url=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+              current_body="$(gh issue view "$issue_number" --json body --jq '.body' 2>/dev/null || true)"
+              recent_lines="$(printf '%s\n' "$current_body" | grep '^ATTEMPT_RESULT ' | tail -n 19 || true)"
+              if [ -n "$recent_lines" ]; then
+                status_body="$(printf 'Automated status for Oracle Osaka ARM Retry. Do not post secrets here.\n\nRecent attempts (edited in place; milestone comments every 10 attempts):\n%s\n%s\n' "$recent_lines" "$status_line")"
+              else
+                status_body="$(printf 'Automated status for Oracle Osaka ARM Retry. Do not post secrets here.\n\nRecent attempts (edited in place; milestone comments every 10 attempts):\n%s\n' "$status_line")"
+              fi
+              gh issue edit "$issue_number" --body "$status_body" >/dev/null || true
+              if [ $((attempt % 10)) -eq 0 ] || [ "$code" -eq 0 ] || [ "$code" -eq 2 ] || { [ "$code" -ne 4 ] && [ "$code" -ne 5 ]; }; then
+                gh issue comment "$issue_number" --body "MILESTONE_RESULT ${status_line}" || true
+              fi
               if [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; then
                 break
               fi
